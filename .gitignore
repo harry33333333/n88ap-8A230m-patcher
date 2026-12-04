@@ -1,0 +1,33 @@
+# Build outputs and temporary working directories
+out/
+tmp_work/
+
+# Apple proprietary firmware packages and disk images
+*.ipsw
+*.dmg
+*.raw
+*.dec
+*.img3
+*.dfu
+*.bbfw
+*.fls
+*.eep
+
+# Extracted or reconstructed Apple proprietary binaries
+lockdownd
+lockdownd_*
+!patches/*.bsdiff
+asr
+asr.*
+kernelcache*
+iBSS*
+iBEC*
+iBoot*
+LLB*
+
+# macOS and Python artifacts
+.DS_Store
+._*
+__pycache__/
+*.py[cod]
+*.log

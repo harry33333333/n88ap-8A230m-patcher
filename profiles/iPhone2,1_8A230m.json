@@ -1,0 +1,236 @@
+{
+  "profile_id": "iPhone2,1_8A230m",
+  "display_name": "iPhone 3GS (iPhone2,1 / n88ap) - iOS 4.0 beta 1 (8A230m)",
+  "device": {
+    "product_type": "iPhone2,1",
+    "board_config": "n88ap",
+    "model_name": "iPhone 3GS",
+    "codename": "ApexVail",
+    "version": "4.0",
+    "version_tag": "4.0b1",
+    "build": "8A230m",
+    "baseband_version": "05.13.03"
+  },
+  "bootrom": {
+    "old_bootrom": {
+      "label": "Old Bootrom (359.3)",
+      "short_tag": "OldBR",
+      "use_24kpwn": true,
+      "xpwntool_flag": "-xn8824k",
+      "experimental": false
+    },
+    "new_bootrom": {
+      "label": "New Bootrom (359.3.2) [Experimental]",
+      "short_tag": "NewBR",
+      "use_24kpwn": false,
+      "xpwntool_flag": "",
+      "experimental": true,
+      "post_restore_notice": "New Bootrom (359.3.2) does not support 24Kpwn. After restoring this IPSW, install the alloc8 untether exploit to NOR or perform a Tethered Just Boot using Legacy iOS Kit."
+    }
+  },
+  "source_ipsws": {
+    "target": {
+      "name": "iPhone2,1_4.0_8A230m_Restore.ipsw",
+      "description": "Stock iOS 4.0 beta 1 (8A230m) IPSW for iPhone 3GS",
+      "sha1": "42a709a74393c0982e254f09bc0413a56bf18e83",
+      "sha256": "307d051f50ea05a4703f5b30d801d8ee5bb8fd4230f27659c0838bf6353de750",
+      "required_files": [
+        "018-7340-029.dmg",
+        "018-7332-027.dmg",
+        "kernelcache.release.n88",
+        "BuildManifest.plist",
+        "Firmware/dfu/iBSS.n88ap.RELEASE.dfu",
+        "Firmware/dfu/iBEC.n88ap.RELEASE.dfu",
+        "Firmware/all_flash/all_flash.n88ap.production/LLB.n88ap.RELEASE.img3",
+        "Firmware/all_flash/all_flash.n88ap.production/iBoot.n88ap.RELEASE.img3"
+      ]
+    },
+    "donor_lockdownd": {
+      "name": "iPhone2,1_4.0_8A293_Restore.ipsw",
+      "description": "Official iOS 4.0 GM (8A293) IPSW for iPhone 3GS (for stock lockdownd extraction)",
+      "sha1": "e065245874c73510ceb8fa4bd9388b60d46eb252",
+      "sha256": "ef4ab9490e5ad2581d83f55fe84da9362230d300b9a327a5935ef91640716f72",
+      "required_files": [
+        "018-5534-582.dmg",
+        "Restore.plist"
+      ],
+      "rootfs": {
+        "filename": "018-5534-582.dmg",
+        "key": "5d79765bc3233cbee58727c17a9487e5dc1e38400c2a98c30997bb02d00e97ae3ce5fab8"
+      },
+      "lockdownd": {
+        "rootfs_path": "/usr/libexec/lockdownd",
+        "orig_sha256": "f09228ac72193e20004e397485bf1373a387b162ba38f5f504e8dc40f8bc1983",
+        "bsdiff_patch": "patches/lockdownd_8A293.bsdiff",
+        "patched_sha256": "0f264d02f5cf279b426be2835e7559867a8da7d104c7bf42e0cd8dadc2473740",
+        "expected_size": 639088
+      }
+    }
+  },
+  "keys": {
+    "RootFS": {
+      "path": "018-7340-029.dmg",
+      "key": "62ea9bf9971e6c410231646f916f80330f9cbc1d1c585f0c03dab6b6f7158dc0a9c5efaf"
+    },
+    "RestoreRamdisk": {
+      "path": "018-7332-027.dmg",
+      "iv": "5a083b7e0625264d36114573d21fd2b8",
+      "key": "0e61b8abd0516c6e3f4ca2f0b0367aa18772b3c942ec73dbe198114689cdfbe5"
+    },
+    "iBSS": {
+      "path": "Firmware/dfu/iBSS.n88ap.RELEASE.dfu",
+      "iv": "57df3e56319b75e803b989640786f0ff",
+      "key": "a63e8176e954fdff777a71c53343e4634b1f09e3b0026378fce8ed24594a3716"
+    },
+    "iBEC": {
+      "path": "Firmware/dfu/iBEC.n88ap.RELEASE.dfu",
+      "iv": "2383b32a5cee87c14ebb561aacb15775",
+      "key": "fb18485c7837bee0c047c1d43036c1ef43b9966370981aabec2ef6724c2c14d3"
+    },
+    "iBoot": {
+      "path": "Firmware/all_flash/all_flash.n88ap.production/iBoot.n88ap.RELEASE.img3",
+      "iv": "54e436249a186a7cbfa2d318fbfedd32",
+      "key": "f85495bfbbfde40e9e6cfd4f175a60d71159c9bca6b55aee74952bd691276274"
+    },
+    "LLB": {
+      "path": "Firmware/all_flash/all_flash.n88ap.production/LLB.n88ap.RELEASE.img3",
+      "iv": "0922b910a1fd715262e7e42f7000edbe",
+      "key": "1fcc68ae65165518460945b39919dd8bdaa7ba05fde6527bd1a2eb5640f5c511"
+    },
+    "Kernelcache": {
+      "path": "kernelcache.release.n88",
+      "iv": "c05f4740c0f185ee35a46591422c9733",
+      "key": "055dd76390a3eaf8e4c858ef431d40b9ef2a3135370ec73a1920084a4e782bc1"
+    }
+  },
+  "patches": {
+    "bootchain": {
+      "iBSS": {
+        "expected_raw_size": 110592,
+        "encrypt_on_pack": false,
+        "sig_patches": [
+          {"offset": "0x00a6cc", "orig": "fff760fe", "patch": "00200020", "desc": "IMG3 PROD/tag check 1"},
+          {"offset": "0x00a75e", "orig": "fff717fe", "patch": "00200020", "desc": "IMG3 SEPO/tag check 2"},
+          {"offset": "0x00a782", "orig": "fff705fe", "patch": "00200020", "desc": "IMG3 CEPO/tag check 3"},
+          {"offset": "0x00a7c4", "orig": "fff7e4fd", "patch": "00200020", "desc": "IMG3 ECID/tag check 4"},
+          {"offset": "0x011ad4", "orig": "4ff0ff30", "patch": "00200020", "desc": "IMG3 RSA validation failure return"}
+        ],
+        "verbose_boot_patch": {
+          "offset": "0x016e03",
+          "orig": "70726f6772657373",
+          "patch": "7600000000000000",
+          "desc": "Replace -progress with -v in iBSS restore boot-args"
+        }
+      },
+      "iBEC": {
+        "expected_raw_size": 106496,
+        "encrypt_on_pack": false,
+        "sig_patches": [
+          {"offset": "0x00a234", "orig": "fff760fe", "patch": "00200020", "desc": "IMG3 PROD/tag check 1"},
+          {"offset": "0x00a2c6", "orig": "fff717fe", "patch": "00200020", "desc": "IMG3 SEPO/tag check 2"},
+          {"offset": "0x00a2ea", "orig": "fff705fe", "patch": "00200020", "desc": "IMG3 CEPO/tag check 3"},
+          {"offset": "0x00a32c", "orig": "fff7e4fd", "patch": "00200020", "desc": "IMG3 ECID/tag check 4"},
+          {"offset": "0x011534", "orig": "4ff0ff30", "patch": "00200020", "desc": "IMG3 RSA validation failure return"}
+        ]
+      },
+      "iBoot": {
+        "expected_raw_size": 176128,
+        "encrypt_on_pack": true,
+        "sig_patches": [
+          {"offset": "0x00deb4", "orig": "fff760fe", "patch": "00200020", "desc": "IMG3 PROD/tag check 1"},
+          {"offset": "0x00df46", "orig": "fff717fe", "patch": "00200020", "desc": "IMG3 SEPO/tag check 2"},
+          {"offset": "0x00df6a", "orig": "fff705fe", "patch": "00200020", "desc": "IMG3 CEPO/tag check 3"},
+          {"offset": "0x00dfac", "orig": "fff7e4fd", "patch": "00200020", "desc": "IMG3 ECID/tag check 4"},
+          {"offset": "0x0162f8", "orig": "4ff0ff30", "patch": "00200020", "desc": "IMG3 RSA validation failure return"}
+        ]
+      },
+      "LLB": {
+        "expected_raw_size": 57344,
+        "encrypt_on_pack": true,
+        "sig_patches": [
+          {"offset": "0x00561c", "orig": "fff760fe", "patch": "00200020", "desc": "IMG3 PROD/tag check 1"},
+          {"offset": "0x0056ae", "orig": "fff717fe", "patch": "00200020", "desc": "IMG3 SEPO/tag check 2"},
+          {"offset": "0x0056d2", "orig": "fff705fe", "patch": "00200020", "desc": "IMG3 CEPO/tag check 3"},
+          {"offset": "0x005714", "orig": "fff7e4fd", "patch": "00200020", "desc": "IMG3 ECID/tag check 4"},
+          {"offset": "0x008304", "orig": "4ff0ff30", "patch": "00200020", "desc": "IMG3 RSA validation failure return"}
+        ]
+      }
+    },
+    "kernelcache": {
+      "expected_raw_size": 8884224,
+      "entries": [
+        {"offset": "0x1490f0", "orig": "f0b503af", "patch": "00207047", "desc": "XNU cs_invalid_page (0xc014a0f0) -> movs r0, #0; bx lr"},
+        {"offset": "0x1d373c", "orig": "48b1064a136813b90360", "patch": "08b10023036001207047", "desc": "XNU _PE_i_can_has_debugger (0xc01d473c) -> clear *debug_flags, return 1"},
+        {"offset": "0x3b7c7c", "orig": "90b501af", "patch": "00207047", "desc": "AMFI run_invalid MAC hook (0xc03eec7c) -> movs r0, #0; bx lr"},
+        {"offset": "0x3b7eaa", "orig": "42d0", "patch": "00bf", "desc": "AMFI::start() bypass _PE_i_can_has_debugger gate (0xc03eeeaa)"},
+        {"offset": "0x3b7ecc", "orig": "04d0", "patch": "00bf", "desc": "AMFI::start() enable amfi_unrestrict_task_for_pid (0xc03eeecc)"},
+        {"offset": "0x3b7eec", "orig": "04d0", "patch": "00bf", "desc": "AMFI::start() enable amfi_allow_any_signature (0xc03eeeec)"},
+        {"offset": "0x3b7f0c", "orig": "04d0", "patch": "00bf", "desc": "AMFI::start() enable amfi_get_out_of_my_way (0xc03eef0c)"},
+        {"offset": "0x3b7f20", "orig": "40b1", "patch": "00bf", "desc": "AMFI::start() enable cs_enforcement_disable part 1 (0xc03eef20)"},
+        {"offset": "0x3b7f24", "orig": "33b1", "patch": "00bf", "desc": "AMFI::start() enable cs_enforcement_disable part 2 (0xc03eef24)"},
+        {"offset": "0x3b8114", "orig": "90b501af", "patch": "00207047", "desc": "AMFI cs_enforcement MAC hook (0xc03ef114) -> movs r0, #0; bx lr"},
+        {"offset": "0x3b871c", "orig": "f0b503af", "patch": "00207047", "desc": "AMFI vnode_check_signature MAC hook (0xc03ef71c) -> movs r0, #0; bx lr"},
+        {"offset": "0x507d00", "orig": "90b501af", "patch": "00207047", "desc": "AppleImage3NORAccess verifyCertChain/RSA entry (0xc053ed00) -> movs r0, #0; bx lr"},
+        {"offset": "0x5080fc", "orig": "f0b503af", "patch": "00207047", "desc": "AppleImage3NORAccess verifyImage3Tags (0xc053f0fc) -> movs r0, #0; bx lr"},
+        {"offset": "0x509452", "orig": "4ff0ff30", "patch": "00200020", "desc": "AppleImage3NORAccess RSA failure fallback (0xc0540452) -> movs r0, #0; movs r0, #0"}
+      ]
+    },
+    "asr": {
+      "ramdisk_path": "/usr/sbin/asr",
+      "expected_size": 176416,
+      "patch_offset": "0x012598",
+      "orig_bytes": "2e480ef028ed502320e0",
+      "patch_bytes": "00bf00bf00bf00bff1e7",
+      "page_index": 18,
+      "page_size": 4096,
+      "cd_hash_offset": "0x02ae82",
+      "expected_orig_page_sha1": "01fb4940832871444de6782afcc4fb3625bef262",
+      "expected_patched_page_sha1": "aec6f477232ee0d52b369252fed9dc4aa0f71257"
+    },
+    "ramdisk": {
+      "remove_files": [
+        "/usr/local/standalone/firmware/ICE2_05.13.03.eep",
+        "/usr/local/standalone/firmware/ICE2_05.13.03.fls"
+      ],
+      "options_plist_path": "/usr/local/share/restore/options.plist",
+      "options_plist": {
+        "CreateFilesystemPartitions": true,
+        "SystemPartitionSize": 800,
+        "UpdateBaseband": false
+      }
+    },
+    "rootfs": {
+      "fstab_path": "/private/etc/fstab",
+      "fstab_content": "/dev/disk0s1 / hfs rw 0 1\n/dev/disk0s2 /private/var hfs rw 0 2\n",
+      "system_version_plist": "/System/Library/CoreServices/SystemVersion.plist",
+      "services_plist": "/System/Library/Lockdown/Services.plist",
+      "afc2_service_key": "com.apple.afc2",
+      "afc2_service_value": {
+        "AllowUnactivatedService": true,
+        "Label": "com.apple.afc2",
+        "ProgramArguments": [
+          "/usr/libexec/afcd",
+          "--lockdown",
+          "-d",
+          "/"
+        ]
+      },
+      "cydia_archive": "resources/Cydia.tar.gz"
+    },
+    "build_manifest": {
+      "supported_product_types": [
+        "iPhone2,1"
+      ],
+      "strip_variant_keys": [
+        "BasebandFirmware"
+      ]
+    }
+  },
+  "appsync_patch": {
+    "enabled": false,
+    "status": "planned",
+    "target_binary": "/usr/libexec/installd",
+    "notes": "Reserved extension hook for future iOS 4.0 beta 1 AppSync support. Disabled by default.",
+    "patches": []
+  }
+}
