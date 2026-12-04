@@ -12,7 +12,7 @@ An automated, interactive, out-of-the-box macOS custom firmware (IPSW) builder f
 All patches in this project have been **verified on real iPhone 3GS (`iPhone2,1`) hardware**, including clean restore via `idevicerestore` / Legacy iOS Kit, untethered 24Kpwn boot (Old Bootrom), Hacktivation, Beta expiration removal, Baseband preservation, AFC2 root access, and fully functional Cydia post-stash initialization.
 
 ### Key Features & Hardware-Verified Fixes
-1. **Complete Bootchain Patching (`iBSS`, `iBEC`, `iBoot`, `LLB`)**: Preserves the original `bl image3ValidateSignature` call and patches all 5 IMG3 validation sites (`PROD`, `SEPO`, `CEPO`, `ECID`, and RSA failure return) to `00200020` (`movs r0, #0; movs r0, #0`). Supports **Old Bootrom (359.3)** with static `24Kpwn` (`-xn8824k`) and **New Bootrom (359.3.2) [Experimental]**. Optional `-v` verbose boot for restore `iBSS` only (normal `iBoot` remains stock).
+1. **Complete Bootchain Patching (`iBSS`, `iBEC`, `iBoot`, `LLB`)**: Preserves the original `bl image3ValidateSignature` call and patches all 5 IMG3 validation sites (`PROD`, `SEPO`, `CEPO`, `ECID`, and RSA failure return) to `00200020` (`movs r0, #0; movs r0, #0`). Supports **Old Bootrom (359.3)** with static `24Kpwn` (`-xn8824k`) and **New Bootrom (359.3.2) [Experimental]**. Supports independent verbose boot (`-v`) toggles for both **restore-stage `iBSS`** and **normal-boot `iBoot`**.
 2. **Full Kernelcache Patching (`kernelcache.release.n88`)**:
    - `AMFI::start()` 5 boot-arg bypass gates
    - `AMFI` MAC callbacks (`vnode_check_signature`, `cs_enforcement`, `run_invalid`)
@@ -46,8 +46,8 @@ Follow the interactive prompts to:
 1. Select the firmware profile (`iPhone 3GS - iOS 4.0 beta 1 (8A230m)`).
 2. Choose BootROM type (`Old Bootrom 359.3` or `New Bootrom 359.3.2 [Experimental]`).
 3. Choose variant (`Base`, `AFC2`, or `AFC2 + Cydia`).
-4. Choose whether to enable `-v` verbose restore output in `iBSS`.
-5. Pick your stock `8A230m` and `8A293` IPSW files via the macOS Finder popup (if you cancel Finder, the script seamlessly falls back to terminal drag-and-drop input) and automatically verify SHA-1/SHA-256 hashes.
+4. Independently choose whether to enable verbose boot (`-v`) for **restore stage (`iBSS`)** and/or **normal boot (`iBoot`)**.
+5. Pick your stock `8A230m` and `8A293` IPSW files via the macOS Finder popup (if you cancel Finder, the script seamlessly falls back to terminal drag-and-drop input) and automatically verify SHA-1/SHA-256 hashes. You can press `Ctrl+C` at any time to abort safely and clean up temporary files.
 
 The finished custom IPSW is saved to `./out/`. Any leftover temporary files in `./tmp_work/` are automatically cleaned on startup and exit.
 
@@ -69,9 +69,6 @@ New Bootrom iPhone 3GS units (`iBoot-359.3.2`) are patched against `24Kpwn`. Sel
 - Install the **`alloc8`** untether exploit into NOR, or
 - Perform a **Tethered Just Boot** using Legacy iOS Kit.
 
-### Roadmap: AppSync Support
-An `appsync_patch` extension hook is reserved in `profiles/iPhone2,1_8A230m.json` and `lib/patch_rootfs.py` (disabled by default) for future verified iOS 4.0 beta 1 `installd` AppSync support.
-
 ### Legal & Disclaimer
 - This project is distributed under the **GNU GPL-3.0** license for educational, preservation, and security research purposes.
 - **No Apple proprietary binaries, firmware images, or copyrighted assets are included in this repository or its releases.** Users must provide their own legally obtained stock IPSW files.
@@ -88,7 +85,7 @@ An `appsync_patch` extension hook is reserved in `profiles/iPhone2,1_8A230m.json
 本项目全部补丁方案均已通过 **iPhone 3GS 实机验证**，完整支持 Legacy iOS Kit / `idevicerestore` 一键恢复、Old Bootrom 24Kpwn 免引导启动、绕过激活（Hacktivation）、去除 Beta 过期限制、保留基带不升级、AFC2 根目录访问以及 Cydia 初始化（含 Stash 迁移后完整 root 权限）。
 
 ### 核心特性与实机验证修复
-1. **完整引导链补丁（`iBSS` / `iBEC` / `iBoot` / `LLB`）**：保留原版 `bl image3ValidateSignature` 调用，精准修补 `PROD` / `SEPO` / `CEPO` / `ECID` 与 RSA 失败返回共 5 处校验为 `00200020`。支持 **Old Bootrom (359.3)** 静态封装 `24Kpwn`（`-xn8824k`）及 **New Bootrom (359.3.2) [实验性]** 分支；支持仅对恢复阶段 `iBSS` 开启 `-v` 详细日志（正常开机 `iBoot` 保持默认）。
+1. **完整引导链补丁（`iBSS` / `iBEC` / `iBoot` / `LLB`）**：保留原版 `bl image3ValidateSignature` 调用，精准修补 `PROD` / `SEPO` / `CEPO` / `ECID` 与 RSA 失败返回共 5 处校验为 `00200020`。支持 **Old Bootrom (359.3)** 静态封装 `24Kpwn`（`-xn8824k`）及 **New Bootrom (359.3.2) [实验性]** 分支；支持分别独立开启**恢复阶段 `iBSS -v`** 与**正常开机 `iBoot -v`** 详细启动日志（Verbose Boot）。
 2. **完整内核补丁（`kernelcache.release.n88`）**：
    - `AMFI::start()` 5 处 boot-arg 门控补丁
    - `AMFI` 3 个 MAC 回调（`vnode_check_signature`、`cs_enforcement`、`run_invalid`）
@@ -122,8 +119,8 @@ cd n88ap-8A230m-patcher
 1. 目标固件配置（`iPhone 3GS - iOS 4.0 beta 1 (8A230m)`）；
 2. BootROM 类型（`Old Bootrom 359.3` 或 `New Bootrom 359.3.2 [Experimental]`）；
 3. 固件变体（`Base` / `AFC2` / `AFC2 + Cydia`）；
-4. 是否开启恢复盘 `iBSS` 的 `-v` 详细日志；
-5. 在弹出的 macOS Finder 窗口中依次点选官方 `8A230m` 与 `8A293` IPSW（若点击取消或弹窗不可用，将自动无缝回退至终端拖拽路径输入模式），脚本会自动完成 SHA-1 / SHA-256 及内部文件校验。
+4. 分别独立选择是否开启**恢复阶段详细日志（`iBSS -v`）**以及**正常开机详细日志（`iBoot -v`）**；
+5. 在弹出的 macOS Finder 窗口中依次点选官方 `8A230m` 与 `8A293` IPSW（若点击取消或弹窗不可用，将自动无缝回退至终端拖拽路径输入模式），脚本会自动完成 SHA-1 / SHA-256 及内部文件校验。运行过程中可随时按 `Ctrl+C` 立即中断并自动清理临时工作区。
 
 最终生成的定制固件保存在 `./out/` 目录中；每次启动与退出时会自动清理 `./tmp_work/` 临时工作区与残留挂载点。
 
@@ -144,9 +141,6 @@ idevicerestore -e -y -c ./out/Custom_iPhone2,1_4.0b1_8A230m_OldBR_AFC2_Cydia.ips
 New Bootrom 机型（`iBoot-359.3.2`）硬件已修复 `24Kpwn` 漏洞。选择 **New Bootrom [Experimental]** 时，脚本会跳过 `-xn8824k`，仅对 `LLB` 应用 5 处引导校验补丁并按原版 IV/Key 重新加密封装。刷机完成后设备无法直接免引导开机，需自行：
 - 配合 **`alloc8`** 将无引导漏洞写入 NOR，或
 - 使用 Legacy iOS Kit 执行 **Tethered Just Boot** 引导开机。
-
-### 后续计划：AppSync 扩展
-项目已在 `profiles/iPhone2,1_8A230m.json` 与 `lib/patch_rootfs.py` 中预留 `appsync_patch` 扩展钩子（默认关闭），待完成实机测试后将补充 iOS 4.0 beta 1 专用 AppSync 补丁支持。
 
 ### 法律与免责声明
 - 本项目基于 **GNU GPL-3.0** 协议开源，仅用于经典设备系统保存、技术学习与安全研究。

@@ -3,7 +3,8 @@
 Bootchain patcher for iPhone 3GS (iPhone2,1 / n88ap).
 Patches iBSS, iBEC, iBoot, and LLB IMG3 signature checks, handles
 Old Bootrom (24Kpwn) vs New Bootrom (experimental) LLB packing,
-and optionally enables verbose boot (-v) on iBSS restore boot-args.
+and optionally enables independent verbose boot (-v) on restore iBSS
+and/or normal-boot iBoot.
 """
 
 import argparse
@@ -80,6 +81,7 @@ def main():
     parser.add_argument("--xpwntool", required=True, help="Path to xpwntool binary")
     parser.add_argument("--bootrom", choices=["old", "new"], required=True, help="Target BootROM type")
     parser.add_argument("--verbose-ibss", action="store_true", help="Enable -v on iBSS restore boot-args")
+    parser.add_argument("--verbose-iboot", action="store_true", help="Enable -v on iBoot normal boot-args")
     args = parser.parse_args()
 
     with open(args.profile, "r", encoding="utf-8") as f:
@@ -95,6 +97,7 @@ def main():
 
     print(f"[Bootchain] Target BootROM: {br_cfg['label']}")
     print(f"[Bootchain] iBSS verbose restore log (-v): {'enabled' if args.verbose_ibss else 'disabled'}")
+    print(f"[Bootchain] iBoot verbose normal boot (-v): {'enabled' if args.verbose_iboot else 'disabled'}")
 
     for comp in ("iBSS", "iBEC", "iBoot", "LLB"):
         rel_path = keys[comp]["path"]
@@ -118,8 +121,10 @@ def main():
         # 2. Apply 5x 00200020 IMG3 validation patches (preserving bl image3ValidateSignature)
         patched_data = apply_byte_patches(raw_data, cfg["sig_patches"], comp)
 
-        # 3. Optional iBSS verbose restore boot-args (-v); iBoot always remains default
+        # 3. Optional independent verbose boot (-v) for iBSS (restore) and iBoot (normal boot)
         if comp == "iBSS" and args.verbose_ibss and "verbose_boot_patch" in cfg:
+            patched_data = apply_byte_patches(patched_data, [cfg["verbose_boot_patch"]], f"{comp} (-v)")
+        elif comp == "iBoot" and args.verbose_iboot and "verbose_boot_patch" in cfg:
             patched_data = apply_byte_patches(patched_data, [cfg["verbose_boot_patch"]], f"{comp} (-v)")
 
         with open(pat_path, "wb") as f:
@@ -154,4 +159,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)

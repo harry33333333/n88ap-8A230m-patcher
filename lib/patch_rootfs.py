@@ -7,7 +7,6 @@ RootFS patcher for iPhone 3GS (iPhone2,1 / n88ap) iOS 4.0 beta 1 (8A230m).
 - Installs reconstructed Hacktivated 8A293 /usr/libexec/lockdownd
 - Optionally injects AFC2 into /System/Library/Lockdown/Services.plist
 - Optionally installs pure open-source Cydia bootstrap from resources/Cydia.tar.gz
-- Provides a reserved appsync_patch extension hook (disabled by default)
 - Rebuilds compressed UDIF DMG with dmg build
 """
 
@@ -103,22 +102,6 @@ def verify_hfs_entry(hfsplus, dmg_path, parent_dir, entry_name, expected_mode_su
     raise ValueError(f"RootFS entry missing: {parent_dir}/{entry_name}")
 
 
-def apply_appsync_patch_hook(hfsplus, rootfs_dmg, profile, work_dir):
-    """Reserved extension hook for future AppSync patching (disabled by default)."""
-    hook_cfg = profile.get("appsync_patch", {})
-    if not hook_cfg.get("enabled", False):
-        print("[RootFS] AppSync patch hook: disabled (reserved for future release).")
-        return
-
-    target_bin = hook_cfg.get("target_binary", "/usr/libexec/installd")
-    patches = hook_cfg.get("patches", [])
-    if not patches:
-        print(f"[RootFS] AppSync patch hook enabled for {target_bin}, but no patches are configured; skipping.")
-        return
-
-    raise NotImplementedError("Custom AppSync patch execution is not yet enabled for this profile.")
-
-
 def main():
     parser = argparse.ArgumentParser(description="Patch 8A230m RootFS image")
     parser.add_argument("--profile", required=True, help="Path to firmware profile JSON")
@@ -209,16 +192,13 @@ def main():
         verify_hfs_entry(args.hfsplus, rw_dmg, "/Applications/Cydia.app", "Cydia_", "06755", "0", "0")
         print("  [OK] Cydia installed and verified (/usr/lib=0755, /bin/bash=0755, Cydia_=6755 root:wheel).")
 
-    # 7. Reserved AppSync extension hook
-    apply_appsync_patch_hook(args.hfsplus, rw_dmg, profile, rfs_dir)
-
-    # 8. Final critical permission sanity checks for all variants
+    # 7. Final critical permission sanity checks for all variants
     verify_hfs_entry(args.hfsplus, rw_dmg, "/usr", "lib", "40755", "0", "0")
     verify_hfs_entry(args.hfsplus, rw_dmg, "/usr/libexec", "lockdownd", "00755", "0", "0")
     verify_hfs_entry(args.hfsplus, rw_dmg, "/private/etc", "fstab", "00644", "0", "0")
     verify_hfs_entry(args.hfsplus, rw_dmg, "/System/Library/CoreServices", "SystemVersion.plist", "00644", "0", "0")
 
-    # 9. Rebuild compressed UDIF DMG for ASR restore
+    # 8. Rebuild compressed UDIF DMG for ASR restore
     print(f"[RootFS] Rebuilding compressed RootFS DMG ({rfs_key_info['path']})...")
     if os.path.exists(dst_dmg):
         os.remove(dst_dmg)
@@ -228,4 +208,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)

@@ -142,7 +142,13 @@
           {"offset": "0x00df6a", "orig": "fff705fe", "patch": "00200020", "desc": "IMG3 CEPO/tag check 3"},
           {"offset": "0x00dfac", "orig": "fff7e4fd", "patch": "00200020", "desc": "IMG3 ECID/tag check 4"},
           {"offset": "0x0162f8", "orig": "4ff0ff30", "patch": "00200020", "desc": "IMG3 RSA validation failure return"}
-        ]
+        ],
+        "verbose_boot_patch": {
+          "offset": "0x00e848",
+          "orig": "dff81428",
+          "patch": "dff83c28",
+          "desc": "Point iBoot normal-boot default boot-args ldr.w r2 to native -v literal (0x00f088 -> 0x4ff24be4)"
+        }
       },
       "LLB": {
         "expected_raw_size": 57344,
@@ -225,12 +231,5 @@
         "BasebandFirmware"
       ]
     }
-  },
-  "appsync_patch": {
-    "enabled": false,
-    "status": "planned",
-    "target_binary": "/usr/libexec/installd",
-    "notes": "Reserved extension hook for future iOS 4.0 beta 1 AppSync support. Disabled by default.",
-    "patches": []
   }
 }

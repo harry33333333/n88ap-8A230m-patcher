@@ -18,14 +18,65 @@ DMG_TOOL="${BIN_DIR}/dmg"
 HFSPLUS="${BIN_DIR}/hfsplus"
 
 # -----------------------------------------------------------------------------
-# Cleanup helpers (auto-clean on startup and EXIT/INT/TERM)
+# Terminal color & style definitions (auto-disabled if non-TTY or NO_COLOR set)
 # -----------------------------------------------------------------------------
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+    C_RESET=$'\033[0m'
+    C_BOLD=$'\033[1m'
+    C_DIM=$'\033[2m'
+    C_RED=$'\033[1;31m'
+    C_GREEN=$'\033[1;32m'
+    C_YELLOW=$'\033[1;33m'
+    C_BLUE=$'\033[1;34m'
+    C_MAGENTA=$'\033[1;35m'
+    C_CYAN=$'\033[1;36m'
+    C_WHITE=$'\033[1;37m'
+else
+    C_RESET=""
+    C_BOLD=""
+    C_DIM=""
+    C_RED=""
+    C_GREEN=""
+    C_YELLOW=""
+    C_BLUE=""
+    C_MAGENTA=""
+    C_CYAN=""
+    C_WHITE=""
+fi
+
+print_banner() {
+    printf "%s================================================================%s\n" "${C_CYAN}" "${C_RESET}"
+    printf "  %s%sn88ap-8A230m-patcher%s %s(v1.0.2)%s\n" "${C_BOLD}" "${C_CYAN}" "${C_RESET}" "${C_DIM}" "${C_RESET}"
+    printf "  %siPhone 3GS (iPhone2,1) iOS 4.0 beta 1 (8A230m) IPSW Builder%s\n" "${C_WHITE}" "${C_RESET}"
+    printf "  %sLicense: GNU GPL-3.0  |  Press Ctrl+C anytime to abort%s\n" "${C_DIM}" "${C_RESET}"
+    printf "%s================================================================%s\n" "${C_CYAN}" "${C_RESET}"
+}
+
+print_section() {
+    local title="$1"
+    printf "\n%s================================================================%s\n" "${C_BLUE}" "${C_RESET}"
+    printf "  %s%s%s\n" "${C_BOLD}${C_WHITE}" "${title}" "${C_RESET}"
+    printf "%s================================================================%s\n" "${C_BLUE}" "${C_RESET}"
+}
+
+info()  { printf "%s[INFO]%s %s\n" "${C_CYAN}" "${C_RESET}" "$1"; }
+ok()    { printf "%s[OK]%s   %s\n" "${C_GREEN}" "${C_RESET}" "$1"; }
+warn()  { printf "%s[WARN]%s %s\n" "${C_YELLOW}" "${C_RESET}" "$1"; }
+err()   { printf "%s[ERROR]%s %s\n" "${C_RED}" "${C_RESET}" "$1" >&2; }
+stage() { printf "\n%s==> %s%s\n" "${C_MAGENTA}" "$1" "${C_RESET}"; }
+
+# -----------------------------------------------------------------------------
+# Cleanup & signal handling (supports immediate Ctrl+C interruption)
+# -----------------------------------------------------------------------------
+CLEANED_UP=0
+INTERRUPTED=0
+
 detach_lingering_mounts() {
     if ! command -v hdiutil >/dev/null 2>&1; then
         return 0
     fi
     local devs
-    devs="$(python3 - "${TMP_WORK}" <<'PY'
+    devs="$(python3 - "${TMP_WORK}" 2>/dev/null <<'PY' || true
 import plistlib, subprocess, sys
 tmp_work = sys.argv[1]
 res = subprocess.run(["hdiutil", "info", "-plist"], capture_output=True)
@@ -54,7 +105,7 @@ for img in info.get("images", []):
 PY
 )"
     if [[ -n "${devs}" ]]; then
-        echo "[Cleanup] Detaching lingering DMG mount(s) under tmp_work..."
+        warn "Detaching lingering DMG mount(s) under tmp_work..."
         while IFS= read -r dev; do
             [[ -n "${dev}" ]] && hdiutil detach -force "${dev}" >/dev/null 2>&1 || true
         done <<< "${devs}"
@@ -68,51 +119,70 @@ cleanup_workspace() {
     fi
 }
 
+on_interrupt() {
+    trap '' INT TERM
+    INTERRUPTED=1
+    printf "\n\n%s[Interrupted]%s Caught Ctrl+C (SIGINT). Stopping active tasks and cleaning up...\n" "${C_YELLOW}" "${C_RESET}"
+    # Terminate any direct child processes (e.g. dmg, xpwntool, python3, osascript)
+    pkill -TERM -P $$ >/dev/null 2>&1 || true
+    sleep 0.1
+    pkill -KILL -P $$ >/dev/null 2>&1 || true
+    if [[ ${CLEANED_UP} -eq 0 ]]; then
+        CLEANED_UP=1
+        cleanup_workspace
+    fi
+    printf "%s[Cleaned]%s Temporary workspace removed. Exited safely.\n" "${C_DIM}" "${C_RESET}"
+    exit 130
+}
+
 on_exit() {
     local status=$?
-    cleanup_workspace
-    if [[ ${status} -ne 0 ]]; then
-        echo ""
-        echo "[Aborted] Build exited with status ${status}. Temporary workspace cleaned."
+    if [[ ${CLEANED_UP} -eq 0 ]]; then
+        CLEANED_UP=1
+        cleanup_workspace
+    fi
+    if [[ ${INTERRUPTED} -eq 0 && ${status} -ne 0 ]]; then
+        printf "\n%s[Aborted]%s Build exited with status %d. Temporary workspace cleaned.\n" "${C_RED}" "${C_RESET}" "${status}"
     fi
 }
 
-trap on_exit EXIT INT TERM
+trap on_interrupt INT TERM
+trap on_exit EXIT
 
 # -----------------------------------------------------------------------------
 # Environment and toolchain checks
 # -----------------------------------------------------------------------------
 check_environment() {
     if [[ "$(uname -s)" != "Darwin" ]]; then
-        echo "[ERROR] This tool currently supports macOS only."
+        err "This tool currently supports macOS only."
         exit 1
     fi
 
-    echo "[Init] Cleaning any leftover temporary workspace..."
+    info "Cleaning any leftover temporary workspace..."
     cleanup_workspace
     mkdir -p "${TMP_WORK}" "${OUT_DIR}"
 
-    echo "[Init] Verifying bundled macOS toolchain and system dependencies..."
+    info "Verifying bundled macOS toolchain and system dependencies..."
     local missing=0
     for tool in "${XPWNTOOL}" "${DMG_TOOL}" "${HFSPLUS}"; do
         if [[ ! -x "${tool}" ]]; then
-            echo "  [ERROR] Missing or non-executable bundled tool: ${tool}"
+            err "Missing or non-executable bundled tool: ${tool}"
             missing=1
         fi
     done
 
     for sysbin in python3 /usr/bin/bspatch unzip zip shasum; do
         if ! command -v "${sysbin}" >/dev/null 2>&1 && [[ ! -x "${sysbin}" ]]; then
-            echo "  [ERROR] Missing required system tool: ${sysbin}"
+            err "Missing required system tool: ${sysbin}"
             missing=1
         fi
     done
 
     if [[ ${missing} -ne 0 ]]; then
-        echo "[ERROR] Environment check failed. Please restore missing tools and retry."
+        err "Environment check failed. Please restore missing tools and retry."
         exit 1
     fi
-    echo "[Init] Toolchain check passed."
+    ok "Toolchain check passed."
 }
 
 # -----------------------------------------------------------------------------
@@ -153,63 +223,66 @@ verify_ipsw_file() {
     python3 - "${profile_path}" "${ipsw_key}" "${file_path}" <<'PY'
 import hashlib, json, os, sys, zipfile
 
-profile_path, ipsw_key, file_path = sys.argv[1:4]
-with open(profile_path, "r", encoding="utf-8") as f:
-    profile = json.load(f)
+try:
+    profile_path, ipsw_key, file_path = sys.argv[1:4]
+    with open(profile_path, "r", encoding="utf-8") as f:
+        profile = json.load(f)
 
-spec = profile["source_ipsws"][ipsw_key]
-expected_sha1 = spec["sha1"].lower()
-expected_sha256 = spec["sha256"].lower()
-req_files = spec.get("required_files", [])
+    spec = profile["source_ipsws"][ipsw_key]
+    expected_sha1 = spec["sha1"].lower()
+    expected_sha256 = spec["sha256"].lower()
+    req_files = spec.get("required_files", [])
 
-if not os.path.isfile(file_path):
-    print(f"[ERROR] File does not exist: {file_path}")
-    sys.exit(1)
+    if not os.path.isfile(file_path):
+        print(f"[ERROR] File does not exist: {file_path}")
+        sys.exit(1)
 
-if not zipfile.is_zipfile(file_path):
-    print(f"[ERROR] File is not a valid ZIP/IPSW archive: {file_path}")
-    sys.exit(1)
+    if not zipfile.is_zipfile(file_path):
+        print(f"[ERROR] File is not a valid ZIP/IPSW archive: {file_path}")
+        sys.exit(1)
 
-missing_entries = []
-with zipfile.ZipFile(file_path, "r") as zf:
-    names = set(zf.namelist())
-    for req in req_files:
-        if req not in names:
-            missing_entries.append(req)
+    missing_entries = []
+    with zipfile.ZipFile(file_path, "r") as zf:
+        names = set(zf.namelist())
+        for req in req_files:
+            if req not in names:
+                missing_entries.append(req)
 
-if missing_entries:
-    print(f"[ERROR] Wrong firmware archive selected for {spec['name']}.")
-    print("        Missing expected internal IPSW entries:")
-    for item in missing_entries:
-        print(f"          - {item}")
-    sys.exit(1)
+    if missing_entries:
+        print(f"[ERROR] Wrong firmware archive selected for {spec['name']}.")
+        print("        Missing expected internal IPSW entries:")
+        for item in missing_entries:
+            print(f"          - {item}")
+        sys.exit(1)
 
-print("  [Verify] Calculating SHA-1 and SHA-256 (please wait)...")
-h1 = hashlib.sha1()
-h256 = hashlib.sha256()
-with open(file_path, "rb") as f:
-    while True:
-        chunk = f.read(4 * 1024 * 1024)
-        if not chunk:
-            break
-        h1.update(chunk)
-        h256.update(chunk)
+    print("  [Verify] Calculating SHA-1 and SHA-256 (please wait)...")
+    h1 = hashlib.sha1()
+    h256 = hashlib.sha256()
+    with open(file_path, "rb") as f:
+        while True:
+            chunk = f.read(4 * 1024 * 1024)
+            if not chunk:
+                break
+            h1.update(chunk)
+            h256.update(chunk)
 
-actual_sha1 = h1.hexdigest().lower()
-actual_sha256 = h256.hexdigest().lower()
+    actual_sha1 = h1.hexdigest().lower()
+    actual_sha256 = h256.hexdigest().lower()
 
-if actual_sha1 != expected_sha1 or actual_sha256 != expected_sha256:
-    print(f"[ERROR] Checksum verification FAILED for {spec['name']}!")
-    print(f"  Expected SHA-1  : {expected_sha1}")
-    print(f"  Actual   SHA-1  : {actual_sha1}")
-    print(f"  Expected SHA-256: {expected_sha256}")
-    print(f"  Actual   SHA-256: {actual_sha256}")
-    print("  Refusing to continue with an unverified or wrong IPSW.")
-    sys.exit(1)
+    if actual_sha1 != expected_sha1 or actual_sha256 != expected_sha256:
+        print(f"[ERROR] Checksum verification FAILED for {spec['name']}!")
+        print(f"  Expected SHA-1  : {expected_sha1}")
+        print(f"  Actual   SHA-1  : {actual_sha1}")
+        print(f"  Expected SHA-256: {expected_sha256}")
+        print(f"  Actual   SHA-256: {actual_sha256}")
+        print("  Refusing to continue with an unverified or wrong IPSW.")
+        sys.exit(1)
 
-print(f"  [OK] Verified {os.path.basename(file_path)}")
-print(f"       SHA-1  : {actual_sha1}")
-print(f"       SHA-256: {actual_sha256}")
+    print(f"  [OK] Verified {os.path.basename(file_path)}")
+    print(f"       SHA-1  : {actual_sha1}")
+    print(f"       SHA-256: {actual_sha256}")
+except KeyboardInterrupt:
+    sys.exit(130)
 PY
 }
 
@@ -223,51 +296,67 @@ select_ipsw_file() {
     local chosen=""
     while true; do
         chosen=""
-        echo ""
-        echo "----------------------------------------------------------------"
-        echo "${prompt_title}"
-        echo "Expected file: ${expected_name}"
-        echo "Note: This tool does NOT download Apple firmware automatically."
-        echo "----------------------------------------------------------------"
+        printf "\n%s----------------------------------------------------------------%s\n" "${C_BLUE}" "${C_RESET}"
+        printf "%s%s%s\n" "${C_BOLD}${C_WHITE}" "${prompt_title}" "${C_RESET}"
+        printf "Expected file: %s%s%s\n" "${C_CYAN}" "${expected_name}" "${C_RESET}"
+        printf "%sNote: This tool does NOT download Apple firmware automatically.%s\n" "${C_DIM}" "${C_RESET}"
+        printf "%s----------------------------------------------------------------%s\n" "${C_BLUE}" "${C_RESET}"
 
         if [[ -t 0 ]] && command -v osascript >/dev/null 2>&1; then
-            echo "Opening macOS Finder file chooser..."
+            info "Opening macOS Finder file chooser..."
             local finder_out=""
-            if finder_out="$(osascript -e "POSIX path of (choose file with prompt \"${prompt_title}\" of type {\"ipsw\", \"public.zip-archive\"})" 2>/dev/null)"; then
+            local osa_rc=0
+            set +e
+            finder_out="$(osascript -e "POSIX path of (choose file with prompt \"${prompt_title}\" of type {\"ipsw\", \"public.zip-archive\"})" 2>/dev/null)"
+            osa_rc=$?
+            set -e
+            if [[ ${INTERRUPTED} -eq 1 || ${osa_rc} -eq 130 || ${osa_rc} -eq 143 ]]; then
+                exit 130
+            fi
+            if [[ ${osa_rc} -eq 0 && -n "${finder_out}" ]]; then
                 chosen="$(sanitize_path "${finder_out}")"
-                echo "Selected via Finder: ${chosen}"
+                printf "Selected via Finder: %s%s%s\n" "${C_CYAN}" "${chosen}" "${C_RESET}"
             else
-                echo "Finder selection canceled or unavailable. Falling back to manual path input."
+                warn "Finder selection canceled or unavailable. Falling back to manual path input."
             fi
         else
-            echo "Non-interactive stdin detected. Using manual path input mode."
+            printf "%sNon-interactive stdin detected. Using manual path input mode.%s\n" "${C_DIM}" "${C_RESET}"
         fi
 
         if [[ -z "${chosen}" ]]; then
-            printf "Drag and drop %s into this terminal and press Enter: " "${expected_name}"
+            printf "%sDrag and drop %s into this terminal and press Enter:%s " "${C_BOLD}" "${expected_name}" "${C_RESET}"
             local manual_in=""
             if ! IFS= read -r manual_in; then
+                [[ ${INTERRUPTED} -eq 1 ]] && exit 130
                 echo ""
-                echo "[ERROR] End of input reached while waiting for ${expected_name}."
+                err "End of input reached while waiting for ${expected_name}."
                 exit 1
             fi
             chosen="$(sanitize_path "${manual_in}")"
         fi
 
         if [[ -z "${chosen}" ]]; then
-            echo "[ERROR] Empty path entered. Please try again."
+            err "Empty path entered. Please try again."
             [[ ! -t 0 ]] && exit 1
             continue
         fi
 
-        if verify_ipsw_file "${profile_path}" "${ipsw_key}" "${chosen}"; then
+        local ver_rc=0
+        set +e
+        verify_ipsw_file "${profile_path}" "${ipsw_key}" "${chosen}"
+        ver_rc=$?
+        set -e
+        if [[ ${INTERRUPTED} -eq 1 || ${ver_rc} -eq 130 ]]; then
+            exit 130
+        fi
+        if [[ ${ver_rc} -eq 0 ]]; then
             printf -v "${out_var}" '%s' "${chosen}"
             return 0
         else
             if [[ ! -t 0 ]]; then
                 exit 1
             fi
-            echo "Please select the correct official IPSW file and try again."
+            warn "Please select the correct official IPSW file and try again."
         fi
     done
 }
@@ -283,28 +372,26 @@ select_profile() {
     done
 
     if [[ ${#profiles[@]} -eq 0 ]]; then
-        echo "[ERROR] No firmware profiles found in ${PROFILES_DIR}"
+        err "No firmware profiles found in ${PROFILES_DIR}"
         exit 1
     fi
 
-    echo ""
-    echo "================================================================"
-    echo "  Step 1: Select Target Firmware Profile"
-    echo "================================================================"
+    print_section "Step 1: Select Target Firmware Profile"
     local i=1
     for f in "${profiles[@]}"; do
         local name
         name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["display_name"])' "${f}")"
-        echo "  ${i}) ${name}"
+        printf "  %s%d)%s %s%s%s\n" "${C_CYAN}" "${i}" "${C_RESET}" "${C_BOLD}" "${name}" "${C_RESET}"
         i=$((i + 1))
     done
 
     local choice=""
     while true; do
-        printf "Enter choice [1-%d] (default 1): " "${#profiles[@]}"
+        printf "\n%sEnter choice [1-%d] (default 1):%s " "${C_BOLD}" "${#profiles[@]}" "${C_RESET}"
         if ! IFS= read -r choice; then
+            [[ ${INTERRUPTED} -eq 1 ]] && exit 130
             echo ""
-            echo "[ERROR] Unexpected EOF."
+            err "Unexpected EOF."
             exit 1
         fi
         choice="${choice:-1}"
@@ -312,28 +399,26 @@ select_profile() {
             SELECTED_PROFILE="${profiles[$((choice - 1))]}"
             break
         fi
-        echo "Invalid selection. Please enter a number between 1 and ${#profiles[@]}."
+        warn "Invalid selection. Please enter a number between 1 and ${#profiles[@]}."
         [[ ! -t 0 ]] && exit 1
     done
 }
 
 select_bootrom() {
-    echo ""
-    echo "================================================================"
-    echo "  Step 2: Select iPhone 3GS BootROM Type"
-    echo "================================================================"
-    echo "  1) Old Bootrom (359.3)"
-    echo "     Static 24Kpwn (-xn8824k) in LLB - untethered boot after restore."
-    echo "  2) New Bootrom (359.3.2) [Experimental]"
-    echo "     Standard LLB signature patches only - requires alloc8 NOR or"
-    echo "     Legacy iOS Kit Tethered Just Boot after restore."
+    print_section "Step 2: Select iPhone 3GS BootROM Type"
+    printf "  %s1)%s %sOld Bootrom (359.3)%s %s[Recommended]%s\n" "${C_CYAN}" "${C_RESET}" "${C_BOLD}" "${C_RESET}" "${C_GREEN}" "${C_RESET}"
+    printf "     %sStatic 24Kpwn (-xn8824k) in LLB - untethered boot after restore.%s\n" "${C_DIM}" "${C_RESET}"
+    printf "  %s2)%s %sNew Bootrom (359.3.2)%s %s[Experimental]%s\n" "${C_CYAN}" "${C_RESET}" "${C_BOLD}" "${C_RESET}" "${C_YELLOW}" "${C_RESET}"
+    printf "     %sStandard LLB signature patches only - requires alloc8 NOR or%s\n" "${C_DIM}" "${C_RESET}"
+    printf "     %sLegacy iOS Kit Tethered Just Boot after restore.%s\n" "${C_DIM}" "${C_RESET}"
 
     local choice=""
     while true; do
-        printf "Enter choice [1-2] (default 1): "
+        printf "\n%sEnter choice [1-2] (default 1):%s " "${C_BOLD}" "${C_RESET}"
         if ! IFS= read -r choice; then
+            [[ ${INTERRUPTED} -eq 1 ]] && exit 130
             echo ""
-            echo "[ERROR] Unexpected EOF."
+            err "Unexpected EOF."
             exit 1
         fi
         choice="${choice:-1}"
@@ -349,7 +434,7 @@ select_bootrom() {
                 break
                 ;;
             *)
-                echo "Invalid selection. Please enter 1 or 2."
+                warn "Invalid selection. Please enter 1 or 2."
                 [[ ! -t 0 ]] && exit 1
                 ;;
         esac
@@ -357,20 +442,18 @@ select_bootrom() {
 }
 
 select_variant() {
-    echo ""
-    echo "================================================================"
-    echo "  Step 3: Select Custom Firmware Variant"
-    echo "================================================================"
-    echo "  1) Base          - Hacktivation + Beta expiration removal + Baseband preserved"
-    echo "  2) AFC2          - Base + AFC2 full root filesystem access"
-    echo "  3) AFC2 + Cydia  - Base + AFC2 + bundled open-source Cydia bootstrap"
+    print_section "Step 3: Select Custom Firmware Variant"
+    printf "  %s1)%s %sBase%s          %s- Hacktivation + Beta expiration removal + Baseband preserved%s\n" "${C_CYAN}" "${C_RESET}" "${C_BOLD}" "${C_RESET}" "${C_DIM}" "${C_RESET}"
+    printf "  %s2)%s %sAFC2%s          %s- Base + AFC2 full root filesystem access%s\n" "${C_CYAN}" "${C_RESET}" "${C_BOLD}" "${C_RESET}" "${C_DIM}" "${C_RESET}"
+    printf "  %s3)%s %sAFC2 + Cydia%s  %s- Base + AFC2 + bundled open-source Cydia bootstrap%s\n" "${C_CYAN}" "${C_RESET}" "${C_BOLD}" "${C_RESET}" "${C_DIM}" "${C_RESET}"
 
     local choice=""
     while true; do
-        printf "Enter choice [1-3] (default 3): "
+        printf "\n%sEnter choice [1-3] (default 3):%s " "${C_BOLD}" "${C_RESET}"
         if ! IFS= read -r choice; then
+            [[ ${INTERRUPTED} -eq 1 ]] && exit 130
             echo ""
-            echo "[ERROR] Unexpected EOF."
+            err "Unexpected EOF."
             exit 1
         fi
         choice="${choice:-3}"
@@ -391,57 +474,61 @@ select_variant() {
                 break
                 ;;
             *)
-                echo "Invalid selection. Please enter 1, 2, or 3."
+                warn "Invalid selection. Please enter 1, 2, or 3."
                 [[ ! -t 0 ]] && exit 1
                 ;;
         esac
     done
 }
 
-select_verbose_ibss() {
-    echo ""
-    echo "================================================================"
-    echo "  Step 4: Restore Ramdisk Verbose Log (-v)"
-    echo "================================================================"
-    echo "Enable verbose kernel/restore output (-v) in iBSS during restore?"
-    echo "(Normal boot iBoot is always left untouched without -v.)"
-
+ask_yes_no() {
+    local prompt_label="$1"
+    local out_var="$2"
     local choice=""
     while true; do
-        printf "Enable iBSS -v? [y/N]: "
+        printf "%s%s [y/N]:%s " "${C_BOLD}" "${prompt_label}" "${C_RESET}"
         if ! IFS= read -r choice; then
+            [[ ${INTERRUPTED} -eq 1 ]] && exit 130
             echo ""
-            echo "[ERROR] Unexpected EOF."
+            err "Unexpected EOF."
             exit 1
         fi
         choice="${choice:-n}"
         case "${choice}" in
             y|Y|yes|YES)
-                VERBOSE_IBSS="yes"
-                break
+                printf -v "${out_var}" '%s' "yes"
+                return 0
                 ;;
             n|N|no|NO)
-                VERBOSE_IBSS="no"
-                break
+                printf -v "${out_var}" '%s' "no"
+                return 0
                 ;;
             *)
-                echo "Please enter y or n."
+                warn "Please enter y or n."
                 [[ ! -t 0 ]] && exit 1
                 ;;
         esac
     done
+}
+
+select_verbose_options() {
+    print_section "Step 4: Verbose Boot Options (-v)"
+
+    printf "%s4a) Restore Stage Verbose Boot (iBSS -v)%s\n" "${C_BOLD}${C_CYAN}" "${C_RESET}"
+    printf "    %sDisplays live kernel/restored/asr text logs on screen during restore.%s\n" "${C_DIM}" "${C_RESET}"
+    ask_yes_no "    Enable verbose boot during restore (iBSS -v)?" VERBOSE_IBSS
+
+    echo ""
+    printf "%s4b) Normal Boot Verbose Boot (iBoot -v)%s\n" "${C_BOLD}${C_CYAN}" "${C_RESET}"
+    printf "    %sDisplays live kernel/launchd text logs on every normal boot instead of the Apple logo.%s\n" "${C_DIM}" "${C_RESET}"
+    ask_yes_no "    Enable verbose boot on normal startup (iBoot -v)?" VERBOSE_IBOOT
 }
 
 # -----------------------------------------------------------------------------
 # Main execution flow
 # -----------------------------------------------------------------------------
 main() {
-    echo "================================================================"
-    echo "  n88ap-8A230m-patcher"
-    echo "  iPhone 3GS (iPhone2,1) iOS 4.0 beta 1 (8A230m) Custom IPSW Builder"
-    echo "  License: GNU GPL-3.0"
-    echo "================================================================"
-
+    print_banner
     check_environment
 
     SELECTED_PROFILE=""
@@ -450,11 +537,12 @@ main() {
     VARIANT=""
     VARIANT_SUFFIX=""
     VERBOSE_IBSS="no"
+    VERBOSE_IBOOT="no"
 
     select_profile
     select_bootrom
     select_variant
-    select_verbose_ibss
+    select_verbose_options
 
     local target_name donor_name product_type ver_tag build_id rootfs_dmg_name
     target_name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_ipsws"]["target"]["name"])' "${SELECTED_PROFILE}")"
@@ -474,44 +562,44 @@ main() {
     local OUTPUT_NAME="Custom_${product_type}_${ver_tag}_${build_id}_${BOOTROM_TAG}${VARIANT_SUFFIX}.ipsw"
     local OUTPUT_PATH="${OUT_DIR}/${OUTPUT_NAME}"
 
-    echo ""
-    echo "================================================================"
-    echo "  Build Configuration Summary"
-    echo "================================================================"
-    echo "  Profile      : $(basename "${SELECTED_PROFILE}")"
-    echo "  BootROM      : ${BOOTROM_TAG} (${BOOTROM_MODE})"
-    echo "  Variant      : ${VARIANT}"
-    echo "  iBSS -v      : ${VERBOSE_IBSS}"
-    echo "  Target IPSW  : ${TARGET_IPSW}"
-    echo "  Donor IPSW   : ${DONOR_IPSW}"
-    echo "  Output IPSW  : ${OUTPUT_PATH}"
-    echo "================================================================"
-    echo ""
+    print_section "Build Configuration Summary"
+    printf "  %sProfile%s           : %s\n" "${C_BOLD}" "${C_RESET}" "$(basename "${SELECTED_PROFILE}")"
+    printf "  %sBootROM%s           : %s (%s)\n" "${C_BOLD}" "${C_RESET}" "${BOOTROM_TAG}" "${BOOTROM_MODE}"
+    printf "  %sVariant%s           : %s\n" "${C_BOLD}" "${C_RESET}" "${VARIANT}"
+    printf "  %sRestore iBSS -v%s   : %s\n" "${C_BOLD}" "${C_RESET}" "${VERBOSE_IBSS}"
+    printf "  %sNormal iBoot -v%s   : %s\n" "${C_BOLD}" "${C_RESET}" "${VERBOSE_IBOOT}"
+    printf "  %sTarget IPSW%s       : %s\n" "${C_BOLD}" "${C_RESET}" "${TARGET_IPSW}"
+    printf "  %sDonor IPSW%s        : %s\n" "${C_BOLD}" "${C_RESET}" "${DONOR_IPSW}"
+    printf "  %sOutput IPSW%s       : %s%s%s\n" "${C_BOLD}" "${C_RESET}" "${C_CYAN}" "${OUTPUT_PATH}" "${C_RESET}"
+    printf "%s================================================================%s\n" "${C_BLUE}" "${C_RESET}"
 
     local ORIG_DIR="${TMP_WORK}/ipsw_orig"
     local STAGE_DIR="${TMP_WORK}/ipsw_stage"
     local LOCKDOWND_OUT="${TMP_WORK}/lockdownd.hacktivated"
     mkdir -p "${ORIG_DIR}" "${STAGE_DIR}"
 
-    echo "[Stage 1/7] Extracting stock 8A230m IPSW..."
+    stage "[Stage 1/7] Extracting stock 8A230m IPSW..."
     unzip -q "${TARGET_IPSW}" -d "${ORIG_DIR}"
 
     # Copy base IPSW layout into staging dir (skip stock RootFS DMG since patch_rootfs writes it)
     python3 - "${ORIG_DIR}" "${STAGE_DIR}" "${rootfs_dmg_name}" <<'PY'
 import os, shutil, sys
-src_root, dst_root, skip_name = sys.argv[1:4]
-for entry in os.listdir(src_root):
-    if entry == skip_name:
-        continue
-    s = os.path.join(src_root, entry)
-    d = os.path.join(dst_root, entry)
-    if os.path.isdir(s):
-        shutil.copytree(s, d)
-    else:
-        shutil.copy2(s, d)
+try:
+    src_root, dst_root, skip_name = sys.argv[1:4]
+    for entry in os.listdir(src_root):
+        if entry == skip_name:
+            continue
+        s = os.path.join(src_root, entry)
+        d = os.path.join(dst_root, entry)
+        if os.path.isdir(s):
+            shutil.copytree(s, d)
+        else:
+            shutil.copy2(s, d)
+except KeyboardInterrupt:
+    sys.exit(130)
 PY
 
-    echo "[Stage 2/7] Patching bootchain (iBSS, iBEC, iBoot, LLB)..."
+    stage "[Stage 2/7] Patching bootchain (iBSS, iBEC, iBoot, LLB)..."
     local bc_args=(
         --profile "${SELECTED_PROFILE}"
         --ipsw-dir "${ORIG_DIR}"
@@ -523,9 +611,12 @@ PY
     if [[ "${VERBOSE_IBSS}" == "yes" ]]; then
         bc_args+=(--verbose-ibss)
     fi
+    if [[ "${VERBOSE_IBOOT}" == "yes" ]]; then
+        bc_args+=(--verbose-iboot)
+    fi
     python3 "${LIB_DIR}/patch_bootchain.py" "${bc_args[@]}"
 
-    echo "[Stage 3/7] Patching kernelcache (AMFI + XNU + AppleImage3NORAccess)..."
+    stage "[Stage 3/7] Patching kernelcache (AMFI + XNU + AppleImage3NORAccess)..."
     python3 "${LIB_DIR}/patch_kernel.py" \
         --profile "${SELECTED_PROFILE}" \
         --ipsw-dir "${ORIG_DIR}" \
@@ -533,7 +624,7 @@ PY
         --work-dir "${TMP_WORK}" \
         --xpwntool "${XPWNTOOL}"
 
-    echo "[Stage 4/7] Patching RestoreRamdisk (asr, options.plist, baseband strip) & BuildManifest..."
+    stage "[Stage 4/7] Patching RestoreRamdisk (asr, options.plist, baseband strip) & BuildManifest..."
     python3 "${LIB_DIR}/patch_ramdisk.py" \
         --profile "${SELECTED_PROFILE}" \
         --ipsw-dir "${ORIG_DIR}" \
@@ -542,7 +633,7 @@ PY
         --xpwntool "${XPWNTOOL}" \
         --hfsplus "${HFSPLUS}"
 
-    echo "[Stage 5/7] Reconstructing Hacktivated 8A293 lockdownd via bsdiff..."
+    stage "[Stage 5/7] Reconstructing Hacktivated 8A293 lockdownd via bsdiff..."
     python3 "${LIB_DIR}/patch_lockdownd.py" \
         --profile "${SELECTED_PROFILE}" \
         --donor-ipsw "${DONOR_IPSW}" \
@@ -552,7 +643,7 @@ PY
         --hfsplus "${HFSPLUS}" \
         --output "${LOCKDOWND_OUT}"
 
-    echo "[Stage 6/7] Patching RootFS (fstab, Beta removal, lockdownd, variant payload)..."
+    stage "[Stage 6/7] Patching RootFS (fstab, Beta removal, lockdownd, variant payload)..."
     python3 "${LIB_DIR}/patch_rootfs.py" \
         --profile "${SELECTED_PROFILE}" \
         --ipsw-dir "${ORIG_DIR}" \
@@ -564,48 +655,48 @@ PY
         --lockdownd "${LOCKDOWND_OUT}" \
         --variant "${VARIANT}"
 
-    echo "[Stage 7/7] Packaging final Custom IPSW (store / zero compression)..."
+    stage "[Stage 7/7] Packaging final Custom IPSW (store / zero compression)..."
     rm -f "${OUTPUT_PATH}"
     (
         cd "${STAGE_DIR}"
         zip -q -r -0 "${OUTPUT_PATH}" .
     )
 
-    echo "[Verify] Checking ZIP CRC integrity..."
+    info "Checking ZIP CRC integrity..."
     unzip -tq "${OUTPUT_PATH}" >/dev/null
 
     local out_size out_sha256
     out_size="$(stat -f%z "${OUTPUT_PATH}")"
     out_sha256="$(shasum -a 256 "${OUTPUT_PATH}" | awk '{print $1}')"
 
-    echo ""
-    echo "================================================================"
-    echo "  BUILD COMPLETE"
-    echo "================================================================"
-    echo "  Output  : ${OUTPUT_PATH}"
-    echo "  Size    : ${out_size} bytes"
-    echo "  SHA-256 : ${out_sha256}"
-    echo "  ZIP CRC : OK"
-    echo "================================================================"
-    echo ""
-    echo "Next Steps (Restore):"
-    echo "  1. Place your iPhone 3GS into DFU mode."
-    echo "  2. Use Legacy iOS Kit -> Restore/Downgrade -> Other (Custom IPSW)"
-    echo "     and select the generated IPSW above."
-    echo "     (Or enter pwned DFU manually and run: idevicerestore -e -y -c \"${OUTPUT_PATH}\")"
+    printf "\n%s================================================================%s\n" "${C_GREEN}" "${C_RESET}"
+    printf "  %s%sBUILD COMPLETE%s\n" "${C_BOLD}" "${C_GREEN}" "${C_RESET}"
+    printf "%s================================================================%s\n" "${C_GREEN}" "${C_RESET}"
+    printf "  %sOutput%s          : %s%s%s\n" "${C_BOLD}" "${C_RESET}" "${C_CYAN}" "${OUTPUT_PATH}" "${C_RESET}"
+    printf "  %sSize%s            : %s bytes\n" "${C_BOLD}" "${C_RESET}" "${out_size}"
+    printf "  %sSHA-256%s         : %s\n" "${C_BOLD}" "${C_RESET}" "${out_sha256}"
+    printf "  %sRestore iBSS -v%s : %s\n" "${C_BOLD}" "${C_RESET}" "${VERBOSE_IBSS}"
+    printf "  %sNormal iBoot -v%s : %s\n" "${C_BOLD}" "${C_RESET}" "${VERBOSE_IBOOT}"
+    printf "  %sZIP CRC%s         : %sOK%s\n" "${C_BOLD}" "${C_RESET}" "${C_GREEN}" "${C_RESET}"
+    printf "%s================================================================%s\n\n" "${C_GREEN}" "${C_RESET}"
+
+    printf "%sNext Steps (Restore):%s\n" "${C_BOLD}${C_WHITE}" "${C_RESET}"
+    printf "  1. Place your iPhone 3GS into %sDFU mode%s.\n" "${C_BOLD}" "${C_RESET}"
+    printf "  2. Use %sLegacy iOS Kit%s -> Restore/Downgrade -> Other (Custom IPSW)\n" "${C_CYAN}" "${C_RESET}"
+    printf "     and select the generated IPSW above.\n"
+    printf "     %s(Or enter pwned DFU manually and run: idevicerestore -e -y -c \"%s\")%s\n" "${C_DIM}" "${OUTPUT_PATH}" "${C_RESET}"
+
     if [[ "${BOOTROM_MODE}" == "new" ]]; then
-        echo ""
-        echo "[IMPORTANT - New Bootrom (359.3.2) Experimental Notice]"
-        echo "  Because New Bootrom devices do not support 24Kpwn, this IPSW does"
-        echo "  NOT include 24Kpwn in LLB. After the restore completes, the device"
-        echo "  will remain in DFU/Recovery until you either:"
-        echo "    - Install the alloc8 untether exploit into NOR, OR"
-        echo "    - Perform a Tethered Just Boot using Legacy iOS Kit."
+        printf "\n%s[IMPORTANT - New Bootrom (359.3.2) Experimental Notice]%s\n" "${C_YELLOW}" "${C_RESET}"
+        printf "  Because New Bootrom devices do not support 24Kpwn, this IPSW does\n"
+        printf "  NOT include 24Kpwn in LLB. After the restore completes, the device\n"
+        printf "  will remain in DFU/Recovery until you either:\n"
+        printf "    - Install the %salloc8%s untether exploit into NOR, OR\n" "${C_BOLD}" "${C_RESET}"
+        printf "    - Perform a %sTethered Just Boot%s using Legacy iOS Kit.\n" "${C_BOLD}" "${C_RESET}"
     else
-        echo ""
-        echo "[Old Bootrom (359.3)]"
-        echo "  24Kpwn is statically embedded in LLB. The device will boot untethered"
-        echo "  directly into iOS 4.0 beta 1 after restore completes."
+        printf "\n%s[Old Bootrom (359.3)]%s\n" "${C_GREEN}" "${C_RESET}"
+        printf "  24Kpwn is statically embedded in LLB. The device will boot untethered\n"
+        printf "  directly into iOS 4.0 beta 1 after restore completes.\n"
     fi
 }
 
