@@ -16,9 +16,11 @@ import gzip
 import json
 import os
 import plistlib
+import posixpath
 import shutil
 import subprocess
 import sys
+import tarfile
 
 
 def run_cmd(cmd, desc):
@@ -37,7 +39,68 @@ def replace_hfs_file(hfsplus, dmg_path, local_path, target_path, mode, uid=0, gi
     subprocess.run([hfsplus, dmg_path, "rm", target_path], capture_output=True)
     run_cmd([hfsplus, dmg_path, "add", local_path, target_path], f"add {target_path}")
     run_cmd([hfsplus, dmg_path, "chmod", mode, target_path], f"chmod {mode} {target_path}")
-    run_cmd([hfsplus, dmg_path, "chown", str(uid), str(gid), target_path], f"chown {uid}:{gid} {target_path}")
+    run_cmd([hfsplus, dmg_path, "chown", f"{uid}:{gid}", target_path], f"chown {uid}:{gid} {target_path}")
+
+
+def repair_cydia_permissions(hfsplus, dmg_path, cydia_tar):
+    """
+    Work around xpwn hfsplus untar dereferencing symlinks on chmodFile.
+    Explicitly restores /usr/lib, /usr/share/terminfo, and every target
+    referenced by a symlink in the Cydia archive to its exact original mode.
+    """
+    fixed = {}
+    with tarfile.open(cydia_tar, "r") as tf:
+        members = {m.name.lstrip("./"): m for m in tf.getmembers()}
+        for norm_name, m in members.items():
+            if not m.issym():
+                continue
+            link_dir = posixpath.dirname("/" + norm_name)
+            target = (
+                posixpath.normpath(m.linkname)
+                if m.linkname.startswith("/")
+                else posixpath.normpath(posixpath.join(link_dir, m.linkname))
+            )
+            rel_target = target.lstrip("/")
+            # Follow chained symlinks inside the archive
+            seen = set()
+            while rel_target in members and members[rel_target].issym() and rel_target not in seen:
+                seen.add(rel_target)
+                cur = members[rel_target]
+                cdir = posixpath.dirname("/" + rel_target)
+                target = (
+                    posixpath.normpath(cur.linkname)
+                    if cur.linkname.startswith("/")
+                    else posixpath.normpath(posixpath.join(cdir, cur.linkname))
+                )
+                rel_target = target.lstrip("/")
+
+            if rel_target in members and not members[rel_target].issym():
+                fixed[target] = f"{members[rel_target].mode & 0o7777:o}"
+            elif target in ("/usr/lib", "/usr/share/terminfo"):
+                fixed[target] = "755"
+
+    # Always guarantee critical system directories keep executable/search bits
+    fixed.setdefault("/usr/lib", "755")
+    fixed.setdefault("/usr/share/terminfo", "755")
+
+    for target, mode_str in sorted(fixed.items()):
+        run_cmd([hfsplus, dmg_path, "chmod", mode_str, target], f"restore mode {mode_str} on {target}")
+    print(f"  [OK] Restored exact permissions on {len(fixed)} symlink-referenced targets (including /usr/lib=0755).")
+
+
+def verify_hfs_entry(hfsplus, dmg_path, parent_dir, entry_name, expected_mode_suffix, expected_uid="0", expected_gid="0"):
+    res = run_cmd([hfsplus, dmg_path, "ls", parent_dir], f"verify {parent_dir}/{entry_name}")
+    for line in res.stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 7 and parts[-1] == entry_name:
+            mode_str, uid_str, gid_str = parts[0], parts[1], parts[2]
+            if mode_str.endswith(expected_mode_suffix) and uid_str == expected_uid and gid_str == expected_gid:
+                return
+            raise ValueError(
+                f"RootFS permission check failed for {parent_dir}/{entry_name}: "
+                f"got mode={mode_str} {uid_str}:{gid_str}, expected *{expected_mode_suffix} {expected_uid}:{expected_gid}"
+            )
+    raise ValueError(f"RootFS entry missing: {parent_dir}/{entry_name}")
 
 
 def apply_appsync_patch_hook(hfsplus, rootfs_dmg, profile, work_dir):
@@ -136,24 +199,26 @@ def main():
             shutil.copyfileobj(src, dst, length=1024 * 1024)
         print("[RootFS] Installing Cydia bootstrap into RootFS...")
         run_cmd([args.hfsplus, rw_dmg, "untar", cydia_tar], "untar Cydia bootstrap")
+        repair_cydia_permissions(args.hfsplus, rw_dmg, cydia_tar)
         os.remove(cydia_tar)
 
-        # Verify critical setuid permissions inside RootFS
-        check = run_cmd([args.hfsplus, rw_dmg, "ls", "/Applications/Cydia.app"], "verify Cydia.app")
-        cydia_ok = False
-        for line in check.stdout.splitlines():
-            parts = line.split()
-            if parts and parts[-1] == "Cydia_" and parts[0].endswith("6755"):
-                cydia_ok = True
-                break
-        if not cydia_ok:
-            raise ValueError("Cydia verification failed: /Applications/Cydia.app/Cydia_ is missing 6755 setuid bits!")
-        print("  [OK] Cydia installed and /Applications/Cydia.app/Cydia_ (6755 root:wheel) verified.")
+        # Verify critical system directory and Cydia binary permissions inside RootFS
+        verify_hfs_entry(args.hfsplus, rw_dmg, "/usr", "lib", "40755", "0", "0")
+        verify_hfs_entry(args.hfsplus, rw_dmg, "/bin", "bash", "00755", "0", "0")
+        verify_hfs_entry(args.hfsplus, rw_dmg, "/sbin", "reboot", "00755", "0", "0")
+        verify_hfs_entry(args.hfsplus, rw_dmg, "/Applications/Cydia.app", "Cydia_", "06755", "0", "0")
+        print("  [OK] Cydia installed and verified (/usr/lib=0755, /bin/bash=0755, Cydia_=6755 root:wheel).")
 
     # 7. Reserved AppSync extension hook
     apply_appsync_patch_hook(args.hfsplus, rw_dmg, profile, rfs_dir)
 
-    # 8. Rebuild compressed UDIF DMG for ASR restore
+    # 8. Final critical permission sanity checks for all variants
+    verify_hfs_entry(args.hfsplus, rw_dmg, "/usr", "lib", "40755", "0", "0")
+    verify_hfs_entry(args.hfsplus, rw_dmg, "/usr/libexec", "lockdownd", "00755", "0", "0")
+    verify_hfs_entry(args.hfsplus, rw_dmg, "/private/etc", "fstab", "00644", "0", "0")
+    verify_hfs_entry(args.hfsplus, rw_dmg, "/System/Library/CoreServices", "SystemVersion.plist", "00644", "0", "0")
+
+    # 9. Rebuild compressed UDIF DMG for ASR restore
     print(f"[RootFS] Rebuilding compressed RootFS DMG ({rfs_key_info['path']})...")
     if os.path.exists(dst_dmg):
         os.remove(dst_dmg)

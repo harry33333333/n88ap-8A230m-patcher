@@ -105,7 +105,7 @@ def main():
     run_cmd([args.hfsplus, raw_dmg, "rm", asr_rd_path], "remove stock asr")
     run_cmd([args.hfsplus, raw_dmg, "add", asr_patched, asr_rd_path], "add patched asr")
     run_cmd([args.hfsplus, raw_dmg, "chmod", "755", asr_rd_path], "chmod asr 755")
-    run_cmd([args.hfsplus, raw_dmg, "chown", "0", "0", asr_rd_path], "chown asr 0:0")
+    run_cmd([args.hfsplus, raw_dmg, "chown", "0:0", asr_rd_path], "chown asr 0:0")
 
     # 4. Write updated options.plist
     opts_rd_path = rd_cfg["options_plist_path"]
@@ -115,7 +115,7 @@ def main():
     subprocess.run([args.hfsplus, raw_dmg, "rm", opts_rd_path], capture_output=True)
     run_cmd([args.hfsplus, raw_dmg, "add", options_local, opts_rd_path], "add options.plist")
     run_cmd([args.hfsplus, raw_dmg, "chmod", "644", opts_rd_path], "chmod options.plist 644")
-    run_cmd([args.hfsplus, raw_dmg, "chown", "0", "0", opts_rd_path], "chown options.plist 0:0")
+    run_cmd([args.hfsplus, raw_dmg, "chown", "0:0", opts_rd_path], "chown options.plist 0:0")
     print(f"  [OK] Updated {opts_rd_path} (SystemPartitionSize={rd_cfg['options_plist']['SystemPartitionSize']}, UpdateBaseband=false)")
 
     # 5. Repack RestoreRamdisk IMG3
